@@ -16,13 +16,19 @@ object EscalationScheduler {
     const val EXTRA_LEVEL = "escalation_level"
 
     fun scheduleLevel(context: Context, exerciseId: Long, level: Int, delayMinutes: Long) {
+        scheduleLevelAt(context, exerciseId, level, System.currentTimeMillis() + delayMinutes * 60_000L)
+    }
+
+    // Variante à instant absolu, utilisée par SnoozeScheduler pour reporter la notification
+    // d'un exercice précis à une date/heure choisie par l'utilisateur (voir
+    // NotificationActionScreen) plutôt qu'à un délai relatif fixe.
+    fun scheduleLevelAt(context: Context, exerciseId: Long, level: Int, triggerAtMillis: Long) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val manager = context.getSystemService(AlarmManager::class.java) ?: return
             if (!manager.canScheduleExactAlarms()) return
         }
         val manager = context.getSystemService(AlarmManager::class.java) ?: return
-        val triggerAt = System.currentTimeMillis() + delayMinutes * 60_000L
-        manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent(context, exerciseId, level))
+        manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pendingIntent(context, exerciseId, level))
     }
 
     fun cancel(context: Context) {

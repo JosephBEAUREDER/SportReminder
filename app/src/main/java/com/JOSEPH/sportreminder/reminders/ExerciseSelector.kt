@@ -9,34 +9,65 @@ import java.time.temporal.TemporalAdjusters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-// Choisit l'exercice à notifier : parmi les exercices actifs et soumis à quota (objectifHebdo
-// > 0, ce qui exclut le gainage lecture), celui avec le plus petit ratio (fait cette semaine /
-// objectifHebdo). En cas d'égalité, départage par `priorite` (plus petit = prioritaire —
-// chevilles avant triceps, encodé dans le seed). Si tous les exercices ont atteint leur
-// objectif (ratio >= 1 partout), renvoie null : pas de notif ce jour.
+// Choisit le ou les exercices à proposer (notification, bouton "Commencer une séance" et panneau
+// "À faire aujourd'hui" de l'accueil), parmi les exercices actifs soumis à quota (objectifHebdo
+// > 0, ce qui exclut le gainage lecture) :
+//
+// 1. Un exercice déjà fait aujourd'hui n'est jamais reproposé le même jour.
+// 2. Un exercice dont l'objectif hebdo est déjà atteint cette semaine n'est plus proposé.
+// 3. Sauf urgence (voir isUrgent ci-dessous), on laisse un jour de repos : un exercice fait hier
+//    n'est pas reproposé aujourd'hui.
+// 4. Parmi les exercices restants, on calcule un rythme théorique linéaire sur la semaine
+//    (objectifHebdo * jour_de_la_semaine / 7) et on compare au nombre de séances déjà faites :
+//    plus l'écart (retard) est grand, plus l'exercice est prioritaire. Ex : objectif 3x/semaine,
+//    on est jeudi (jour 4/7) → rythme attendu ≈ 1.7 séance, donc un exercice pas encore fait
+//    ressort nettement en retard et sera proposé.
+// 5. Égalité de retard : départage par `priorite` (plus petit = prioritaire).
 object ExerciseSelector {
 
-    fun pickDueExercise(context: Context): Exercise? {
+    private data class DueCandidate(val exercise: Exercise, val behindScore: Double)
+
+    private fun computeDueCandidates(context: Context, referenceDate: LocalDate): List<DueCandidate> {
         val db = AppDatabase.get(context)
-        val today = LocalDate.now()
-        val weekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        val weekStart = referenceDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val weekEnd = weekStart.plusDays(6)
+        val dayIndex = referenceDate.dayOfWeek.value // 1 (lundi) .. 7 (dimanche)
+        val daysLeftInWeek = 8 - dayIndex // jours restants dans la semaine, aujourd'hui inclus
 
         val candidates = db.getExercises(activeOnly = true).filter { it.objectifHebdo > 0 }
-        if (candidates.isEmpty()) return null
+        val result = mutableListOf<DueCandidate>()
 
-        var best: Exercise? = null
-        var bestRatio = Double.MAX_VALUE
         for (exercise in candidates) {
-            val doneCount = db.getExerciseLogEpochDays(exercise.id, weekStart, weekEnd).size
-            val ratio = doneCount.toDouble() / exercise.objectifHebdo
-            if (ratio < bestRatio || (ratio == bestRatio && best != null && exercise.priorite < best!!.priorite)) {
-                bestRatio = ratio
-                best = exercise
-            }
-        }
+            if (db.hasExerciseLogForDate(exercise.id, referenceDate.toEpochDay())) continue // déjà fait aujourd'hui
 
-        return if (bestRatio >= 1.0) null else best
+            val doneCount = db.getExerciseLogEpochDays(exercise.id, weekStart, weekEnd).size
+            if (doneCount >= exercise.objectifHebdo) continue // objectif déjà atteint cette semaine
+
+            val doneYesterday = db.hasExerciseLogForDate(exercise.id, referenceDate.minusDays(1).toEpochDay())
+            val remainingNeeded = exercise.objectifHebdo - doneCount
+            // Urgent = plus aucune marge pour respecter le jour de repos et atteindre l'objectif
+            // avant la fin de la semaine (ex: objectif 3, on est déjà à 1 avant samedi/dimanche).
+            val isUrgent = remainingNeeded >= daysLeftInWeek
+            if (doneYesterday && !isUrgent) continue
+
+            val expectedByToday = exercise.objectifHebdo * dayIndex / 7.0
+            val behindScore = expectedByToday - doneCount
+            result.add(DueCandidate(exercise, behindScore))
+        }
+        return result
+    }
+
+    // Un seul exercice : le plus en retard (utilisé par les notifications et le bouton
+    // "Commencer une séance").
+    fun pickDueExercise(context: Context, referenceDate: LocalDate = LocalDate.now()): Exercise? =
+        pickDueExercises(context, referenceDate).firstOrNull()
+
+    // Tous les exercices en retard aujourd'hui, du plus urgent au moins urgent (utilisé par le
+    // panneau "À faire aujourd'hui" pour proposer un programme équilibré sur la journée).
+    fun pickDueExercises(context: Context, referenceDate: LocalDate = LocalDate.now()): List<Exercise> {
+        return computeDueCandidates(context, referenceDate)
+            .sortedWith(compareByDescending<DueCandidate> { it.behindScore }.thenBy { it.exercise.priorite })
+            .map { it.exercise }
     }
 }
 

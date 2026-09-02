@@ -1,5 +1,6 @@
 package com.JOSEPH.sportreminder.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,6 +36,7 @@ fun ExerciseDetailScreen(
     exerciseId: Long,
     onStartTimer: (Long) -> Unit,
     onMarkDone: () -> Unit,
+    onEdit: (Long) -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -53,6 +55,7 @@ fun ExerciseDetailScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
             .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -61,15 +64,33 @@ fun ExerciseDetailScreen(
 
         val current = exercise
         if (current == null) {
-            Text("Chargement...")
+            Text("Chargement...", color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            Text(current.nom, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(16.dp))
-            Text(current.description, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+            Text(
+                current.nom,
+                style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.secondary,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "${current.objectifHebdo}x / semaine · ${current.dureeMinutes} min",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (current.description.isNotBlank()) {
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    current.description,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center
+                )
+            }
             Spacer(Modifier.height(32.dp))
 
             if (doneToday) {
-                Text("Déjà marqué comme fait aujourd'hui ✓", style = MaterialTheme.typography.bodyMedium)
+                Text("Déjà marqué comme fait aujourd'hui ✓", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(24.dp))
             }
 
@@ -81,6 +102,8 @@ fun ExerciseDetailScreen(
                     onMarkDone()
                 }
             }) { Text("Fait") }
+            Spacer(Modifier.height(16.dp))
+            TextButton(onClick = { onEdit(current.id) }) { Text("Modifier") }
         }
     }
 }
