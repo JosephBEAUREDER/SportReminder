@@ -3,9 +3,15 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <application
         android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.SportReminder">
@@ -29,12 +35,35 @@
             android:exported="false" />
 
         <receiver
+            android:name=".reminders.DailyKickoffAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".reminders.KickoffEscalationAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".reminders.BootReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <service
+            android:name=".timer.TimerOverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <!-- Le service n'assure pas lui-même de lecture audio (voir TimerMusicPlayer, un
+                 simple MediaPlayer sans Service dédié) : "mediaPlayback" était un type inadapté
+                 pour ce qui n'est qu'un bandeau flottant, et Android 14+ (voir compileSdk/targetSdk)
+                 est de plus en plus strict sur la cohérence type déclaré ↔ usage réel d'un FGS.
+                 "specialUse" est la catégorie prévue pour ce cas (bandeau superposé pendant que
+                 l'app est en arrière-plan) sans correspondre à une catégorie standard. -->
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Bandeau du minuteur de séance affiché par-dessus les autres apps" />
+        </service>
     </application>
 
 </manifest>
