@@ -45,9 +45,9 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.JOSEPH.sportreminder.audio.AmbientClipPlayer
+import com.JOSEPH.sportreminder.audio.SessionEndPlayer
 import com.JOSEPH.sportreminder.audio.TimerMusicPlayer
 import com.JOSEPH.sportreminder.data.AppDatabase
-import com.JOSEPH.sportreminder.reminders.EscalationScheduler
 import com.JOSEPH.sportreminder.ui.MainActivity
 import com.JOSEPH.sportreminder.ui.theme.SynthBackground
 import com.JOSEPH.sportreminder.ui.theme.SynthNeonCyan
@@ -156,10 +156,10 @@ class TimerOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
             withContext(Dispatchers.IO) {
                 AppDatabase.get(applicationContext).logExerciseCompleted(exerciseId)
             }
-            EscalationScheduler.cancel(applicationContext)
         }
         TimerMusicPlayer.stopAndRelease()
         AmbientClipPlayer.stop()
+        SessionEndPlayer.play(applicationContext)
         TimerSessionState.clear()
         notifySessionDone()
         stopSelf()
@@ -205,7 +205,8 @@ class TimerOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
             else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
 
-        val bannerHeight = (resources.displayMetrics.heightPixels * 0.18f).toInt()
+        // 0.162 = 0.18 * 0.9 (10% de hauteur en moins, demande explicite).
+        val bannerHeight = (resources.displayMetrics.heightPixels * 0.162f).toInt()
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             bannerHeight,
@@ -258,7 +259,7 @@ class TimerOverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, Save
                     formatTimerDuration(remainingSeconds ?: 0),
                     color = SynthNeonMagenta,
                     fontWeight = FontWeight.Black,
-                    fontSize = 28.sp
+                    fontSize = 84.sp // 3x la taille précédente (28.sp), demande explicite
                 )
                 TextButton(onClick = { TimerMusicPlayer.seekForward() }) {
                     Text("+5 min", color = SynthNeonCyan)

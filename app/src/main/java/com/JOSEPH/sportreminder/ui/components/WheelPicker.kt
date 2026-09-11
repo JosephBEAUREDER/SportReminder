@@ -30,8 +30,8 @@ import kotlin.math.abs
 private val ITEM_HEIGHT = 40.dp
 
 // Picker à molette (défilement + accroche/snap) réutilisé pour "Pour le kiff" (minutes) et les
-// 3 molettes de l'écran de report de notification (date/heure/minute, voir
-// NotificationActionScreen) : une simple LazyColumn qui s'accroche item par item, l'index affiché
+// 3 molettes de l'écran de programmation de séance (date/heure/minute, voir
+// ScheduleSessionScreen) : une simple LazyColumn qui s'accroche item par item, l'index affiché
 // au centre étant déterminé via layoutInfo (l'item visible le plus proche du centre du
 // viewport) plutôt que firstVisibleItemIndex, pour rester exact quel que soit le contentPadding.
 @Composable

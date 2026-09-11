@@ -7,16 +7,13 @@ import android.content.Intent
 import java.time.LocalDateTime
 import java.time.ZoneId
 
-private const val REQUEST_CODE = 900_102
+private const val REQUEST_CODE = 900_202
 private const val REPEAT_MINUTES = 10L
 
-// Chaîne de relances du rappel générique 15h-17h (voir DailyKickoffScheduler), déclenchée une
-// fois que l'utilisateur a choisi de reporter la notification depuis DailyKickoffActionScreen.
-// Contrairement à EscalationScheduler (par exercice, cadence 30min/60min/1h, s'arrête seulement
-// à l'exercice marqué fait), ici la cadence est fixe (10 min) et la chaîne s'arrête dès que
-// l'utilisateur a démarré une séance, pas seulement à sa fin (voir DailyActivityTracker,
-// KickoffEscalationAlarmReceiver).
-object KickoffEscalationScheduler {
+// Alarme de la séance programmée (voir SessionScheduleState/ScheduleSessionScreen) : un seul
+// déclenchement à l'heure choisie, puis relance toutes les 10 min (voir
+// SessionReminderAlarmReceiver) tant qu'aucun exercice n'a été démarré.
+object SessionReminderScheduler {
 
     fun scheduleAt(context: Context, triggerAt: LocalDateTime) {
         if (!AlarmScheduler.canScheduleExactAlarms(context)) return
@@ -35,7 +32,7 @@ object KickoffEscalationScheduler {
     }
 
     private fun pendingIntent(context: Context): PendingIntent {
-        val intent = Intent(context, KickoffEscalationAlarmReceiver::class.java)
+        val intent = Intent(context, SessionReminderAlarmReceiver::class.java)
         return PendingIntent.getBroadcast(
             context, REQUEST_CODE, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

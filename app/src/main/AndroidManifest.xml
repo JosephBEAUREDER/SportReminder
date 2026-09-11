@@ -27,19 +27,11 @@
         </activity>
 
         <receiver
-            android:name=".reminders.ReminderAlarmReceiver"
+            android:name=".reminders.SessionPromptAlarmReceiver"
             android:exported="false" />
 
         <receiver
-            android:name=".reminders.EscalationAlarmReceiver"
-            android:exported="false" />
-
-        <receiver
-            android:name=".reminders.DailyKickoffAlarmReceiver"
-            android:exported="false" />
-
-        <receiver
-            android:name=".reminders.KickoffEscalationAlarmReceiver"
+            android:name=".reminders.SessionReminderAlarmReceiver"
             android:exported="false" />
 
         <receiver

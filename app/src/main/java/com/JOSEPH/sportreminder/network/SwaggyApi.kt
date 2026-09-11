@@ -13,7 +13,8 @@ data class QuicknoteTtsEntry(val quicknoteId: Long, val url: String, val generat
 // uniquement pour la synchro des clips TTS des quicknotes (ClipPool) : quelques petits GET peu
 // fréquents, jamais bloquants pour l'utilisateur — pas besoin d'une lib comme OkHttp pour ça.
 object SwaggyApi {
-    private const val BASE_URL = "https://itinheritage.univ-grenoble-alpes.fr/swaggy"
+    private const val ORIGIN = "https://itinheritage.univ-grenoble-alpes.fr"
+    private const val BASE_URL = "$ORIGIN/swaggy"
     private const val TIMEOUT_MS = 10_000
 
     fun listQuicknoteTts(): List<QuicknoteTtsEntry> {
@@ -32,7 +33,10 @@ object SwaggyApi {
     // Télécharge le clip vers `destFile` (fichier temporaire à renommer par l'appelant une fois
     // le téléchargement complet, pour ne jamais laisser un fichier tronqué visible de ClipPool).
     fun download(url: String, destFile: File): Boolean {
-        val fullUrl = if (url.startsWith("http")) url else "$BASE_URL$url"
+        // `url` (voir listQuicknoteTts) inclut déjà le BASE_PATH du serveur ("/swaggy/...") :
+        // le préfixer avec BASE_URL (qui l'inclut aussi) doublait le segment et donnait un 404
+        // silencieux (avalé par le catch ci-dessous), d'où l'absence totale de clips TTS.
+        val fullUrl = if (url.startsWith("http")) url else "$ORIGIN$url"
         return try {
             (URL(fullUrl).openConnection() as HttpURLConnection).run {
                 connectTimeout = TIMEOUT_MS

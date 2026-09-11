@@ -43,11 +43,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.JOSEPH.sportreminder.audio.AmbientClipPlayer
 import com.JOSEPH.sportreminder.audio.ClipPool
+import com.JOSEPH.sportreminder.audio.SessionEndPlayer
 import com.JOSEPH.sportreminder.audio.TimerMusicPlayer
 import com.JOSEPH.sportreminder.data.AppDatabase
 import com.JOSEPH.sportreminder.data.Encouragement
-import com.JOSEPH.sportreminder.reminders.DailyActivityTracker
-import com.JOSEPH.sportreminder.reminders.KickoffEscalationScheduler
+import com.JOSEPH.sportreminder.reminders.NotificationHelper
+import com.JOSEPH.sportreminder.reminders.SessionPromptScheduler
+import com.JOSEPH.sportreminder.reminders.SessionReminderScheduler
+import com.JOSEPH.sportreminder.reminders.SessionScheduleState
 import com.JOSEPH.sportreminder.timer.TickerOwner
 import com.JOSEPH.sportreminder.timer.TimerOverlayService
 import com.JOSEPH.sportreminder.timer.TimerSessionState
@@ -107,6 +110,7 @@ fun TimerScreen(
 
     fun markSessionDone() {
         TimerSessionState.isRunning.value = false
+        SessionEndPlayer.play(context)
         onDone()
     }
 
@@ -180,10 +184,12 @@ fun TimerScreen(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
-                // vertical = 24.dp (au lieu de 8.dp) pour ne pas coller au bord haut de l'écran ;
-                // taille de police explicite car TextButton utilise labelLarge (~14sp) par défaut,
-                // ce qui rendait "←"/"⤵" minuscules.
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 24.dp),
+                // L'espacement avec le bord haut de l'écran est maintenant géré par le
+                // safeDrawingPadding() posé sur la Surface racine (voir MainActivity) ; ce
+                // padding vertical ne sert plus qu'à aérer visuellement la rangée elle-même.
+                // Taille de police explicite car TextButton utilise labelLarge (~14sp) par
+                // défaut, ce qui rendait "←"/"⤵" minuscules.
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 TextButton(onClick = onBack) { Text("←", fontSize = 28.sp, color = SynthNeonCyan) }
@@ -232,13 +238,17 @@ fun TimerScreen(
                         TimerSessionState.isRunning.value = !isRunning
                         if (!wasRunning) {
                             started = true
-                            // Une séance démarre (exercice ou "Pour le kiff") : le rappel
-                            // générique 15h-17h n'a plus lieu de spammer aujourd'hui (voir
-                            // DailyActivityTracker/KickoffEscalationScheduler).
+                            // Une séance démarre (exercice ou "Pour le kiff") : on quitte l'état
+                            // "séance programmée" (voir SessionScheduleState), on arrête les
+                            // relances actives et la prochaine notification "programme ta
+                            // séance" ne reprendra que demain 10h (voir point 4 du cahier des
+                            // charges / SessionPromptScheduler).
                             scope.launch {
                                 withContext(Dispatchers.IO) {
-                                    DailyActivityTracker.markStartedToday(context)
-                                    KickoffEscalationScheduler.cancel(context)
+                                    SessionReminderScheduler.cancel(context)
+                                    SessionScheduleState.clear(context)
+                                    NotificationHelper.cancelSessionNotification(context)
+                                    SessionPromptScheduler.scheduleTomorrowAt10(context)
                                 }
                             }
                         }

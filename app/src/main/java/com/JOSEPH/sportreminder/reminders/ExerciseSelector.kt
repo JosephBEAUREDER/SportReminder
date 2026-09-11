@@ -71,9 +71,8 @@ object ExerciseSelector {
     }
 }
 
-// Marque l'exercice `exerciseId` comme fait aujourd'hui (si pas déjà fait) et annule la chaîne
-// de relances en cours. Partagé entre le bouton "Fait" de l'écran Détail et la fin du minuteur.
+// Marque l'exercice `exerciseId` comme fait aujourd'hui (si pas déjà fait). Partagé entre le
+// bouton "Fait" de l'écran Détail et la fin du minuteur.
 suspend fun markExerciseCompletedIfNeeded(context: Context, exerciseId: Long) = withContext(Dispatchers.IO) {
     AppDatabase.get(context).logExerciseCompleted(exerciseId)
-    EscalationScheduler.cancel(context)
 }

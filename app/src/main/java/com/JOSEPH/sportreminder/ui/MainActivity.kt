@@ -11,6 +11,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.rememberCoroutineScope
@@ -24,8 +25,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.JOSEPH.sportreminder.reminders.AlarmScheduler
-import com.JOSEPH.sportreminder.reminders.DailyKickoffScheduler
+import com.JOSEPH.sportreminder.reminders.SessionCoordinator
 import com.JOSEPH.sportreminder.reminders.markExerciseCompletedIfNeeded
+import com.JOSEPH.sportreminder.timer.TimerOverlayService
+import com.JOSEPH.sportreminder.timer.TimerSessionState
 import com.JOSEPH.sportreminder.ui.theme.SportReminderTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -33,29 +36,26 @@ import kotlinx.coroutines.launch
 private const val ROUTE_HOME = "home?openDue={openDue}"
 private const val ROUTE_TIMER = "timer/{exerciseId}"
 private const val ROUTE_TIMER_FREE = "timer_free/{minutes}"
-private const val ROUTE_REMINDERS = "reminders"
 private const val ROUTE_ENCOURAGEMENTS = "encouragements"
 private const val ROUTE_EXERCISE_DETAIL = "exercise_detail/{exerciseId}"
 private const val ROUTE_EXERCISE_NEW = "exercise_edit"
 private const val ROUTE_EXERCISE_EDIT = "exercise_edit/{exerciseId}"
-private const val ROUTE_NOTIFICATION_ACTION = "notification_action/{exerciseId}"
-private const val ROUTE_DAILY_KICKOFF_ACTION = "daily_kickoff_action"
+private const val ROUTE_SCHEDULE_SESSION = "schedule_session"
 
 private fun exerciseDetailRoute(exerciseId: Long) = "exercise_detail/$exerciseId"
 private fun exerciseEditRoute(exerciseId: Long) = "exercise_edit/$exerciseId"
 private fun timerRoute(exerciseId: Long) = "timer/$exerciseId"
 private fun timerFreeRoute(minutes: Int) = "timer_free/$minutes"
 private fun homeRoute(openDue: Boolean = false) = "home?openDue=$openDue"
-private fun notificationActionRoute(exerciseId: Long) = "notification_action/$exerciseId"
 
-// Extra posée par NotificationHelper sur l'intent d'ouverture, pour amener sur l'écran
-// "notification_action" (voir NotificationActionScreen) au lieu de l'accueil quand on tape une
-// notification de rappel de sport.
-const val EXTRA_OPEN_EXERCISE_ID = "open_exercise_id"
+// Extra posée par NotificationHelper sur l'intent d'ouverture de la notification "Programme ta
+// séance" (voir SessionPromptScheduler), pour amener directement sur ScheduleSessionScreen.
+const val EXTRA_OPEN_SCHEDULE_SESSION = "open_schedule_session"
 
-// Extra posée sur l'intent d'ouverture du rappel générique 15h-17h et de ses relances (voir
-// DailyKickoffScheduler/KickoffEscalationScheduler), pour amener sur DailyKickoffActionScreen.
-const val EXTRA_OPEN_KICKOFF = "open_kickoff"
+// Extra posée par NotificationHelper sur l'intent d'ouverture des relances une fois l'heure de
+// la séance programmée atteinte (voir SessionReminderScheduler), pour amener directement sur le
+// panneau "À faire aujourd'hui" de l'accueil.
+const val EXTRA_OPEN_DUE_TODAY = "open_due_today"
 
 class MainActivity : ComponentActivity() {
 
@@ -72,33 +72,38 @@ class MainActivity : ComponentActivity() {
         }
 
         // Sans cette autorisation (Android 12+), AlarmManager.setExactAndAllowWhileIdle échoue
-        // silencieusement : aucun rappel (ni ceux de RemindersScreen, ni le rappel générique
-        // 15h-17h) ne se déclenche jamais, sans erreur visible. On la redemande à chaque
-        // lancement tant qu'elle n'est pas accordée plutôt que de compter sur l'utilisateur pour
-        // aller la chercher dans Réglages des rappels.
+        // silencieusement : aucun rappel de séance ne se déclenche jamais, sans erreur visible.
+        // On la redemande à chaque lancement tant qu'elle n'est pas accordée.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !AlarmScheduler.canScheduleExactAlarms(this)) {
             startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:$packageName")))
         }
 
         lifecycleScope.launch(Dispatchers.IO) {
-            AlarmScheduler.rescheduleAll(this@MainActivity)
-            DailyKickoffScheduler.ensureScheduled(this@MainActivity)
+            SessionCoordinator.ensureScheduled(this@MainActivity)
         }
 
-        val openExerciseId = intent.getLongExtra(EXTRA_OPEN_EXERCISE_ID, -1L)
-        val openKickoff = intent.getBooleanExtra(EXTRA_OPEN_KICKOFF, false)
+        val openScheduleSession = intent.getBooleanExtra(EXTRA_OPEN_SCHEDULE_SESSION, false)
+        val openDueToday = intent.getBooleanExtra(EXTRA_OPEN_DUE_TODAY, false)
 
         setContent {
             SportReminderTheme {
-                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                // safeDrawingPadding() : targetSdk 35+ impose l'edge-to-edge (le contenu dessine
+                // par défaut sous la barre de statut et la barre de navigation système), d'où le
+                // titre qui débordait en haut et le picker wheel coupé en bas de "À faire
+                // aujourd'hui" avant ce correctif. Posé une seule fois ici plutôt que sur chaque
+                // écran, sauf les Dialog (fenêtre système séparée, voir DueTodayPanel).
+                Surface(
+                    modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+                    color = MaterialTheme.colorScheme.background
+                ) {
                     val navController = rememberNavController()
                     val scope = rememberCoroutineScope()
                     val context = LocalContext.current
                     NavHost(
                         navController = navController,
                         startDestination = when {
-                            openExerciseId >= 0 -> notificationActionRoute(openExerciseId)
-                            openKickoff -> ROUTE_DAILY_KICKOFF_ACTION
+                            openScheduleSession -> ROUTE_SCHEDULE_SESSION
+                            openDueToday -> homeRoute(openDue = true)
                             else -> homeRoute()
                         }
                     ) {
@@ -110,40 +115,19 @@ class MainActivity : ComponentActivity() {
                             HomeScreen(
                                 onOpenExercise = { exerciseId -> navController.navigate(exerciseDetailRoute(exerciseId)) },
                                 onAddExercise = { navController.navigate(ROUTE_EXERCISE_NEW) },
-                                onOpenReminders = { navController.navigate(ROUTE_REMINDERS) },
                                 onOpenEncouragements = { navController.navigate(ROUTE_ENCOURAGEMENTS) },
                                 onStartSession = { exerciseId -> navController.navigate(timerRoute(exerciseId)) },
                                 onStartFreeSession = { minutes -> navController.navigate(timerFreeRoute(minutes)) },
                                 startWithDuePanelOpen = openDue
                             )
                         }
-                        composable(
-                            ROUTE_NOTIFICATION_ACTION,
-                            arguments = listOf(navArgument("exerciseId") { type = NavType.LongType })
-                        ) { backStackEntry ->
-                            val exerciseId = backStackEntry.arguments?.getLong("exerciseId") ?: -1L
-                            // Écran ouvert en tapant une notification de rappel : on repart d'un
-                            // back stack propre vers l'accueil quel que soit le choix, revenir en
-                            // arrière sur cet écran n'aurait pas de sens.
-                            NotificationActionScreen(
-                                exerciseId = exerciseId,
-                                onGoToDueToday = {
-                                    navController.navigate(homeRoute(openDue = true)) { popUpTo(0) { inclusive = true } }
-                                },
-                                onSnoozeConfirmed = {
-                                    navController.navigate(homeRoute()) { popUpTo(0) { inclusive = true } }
-                                }
-                            )
-                        }
-                        composable(ROUTE_DAILY_KICKOFF_ACTION) {
-                            // Écran ouvert en tapant le rappel générique 15h-17h ou une de ses
-                            // relances (voir DailyKickoffActionScreen) : même logique de back
-                            // stack propre que pour ROUTE_NOTIFICATION_ACTION.
-                            DailyKickoffActionScreen(
-                                onGoToDueToday = {
-                                    navController.navigate(homeRoute(openDue = true)) { popUpTo(0) { inclusive = true } }
-                                },
-                                onSnoozeConfirmed = {
+                        composable(ROUTE_SCHEDULE_SESSION) {
+                            // Écran ouvert en tapant la notification "Programme ta séance" (voir
+                            // SessionPromptScheduler) : on repart d'un back stack propre vers
+                            // l'accueil une fois confirmé, revenir en arrière ici n'aurait pas de
+                            // sens.
+                            ScheduleSessionScreen(
+                                onConfirmed = {
                                     navController.navigate(homeRoute()) { popUpTo(0) { inclusive = true } }
                                 }
                             )
@@ -218,15 +202,28 @@ class MainActivity : ComponentActivity() {
                                 onBack = { navController.popBackStack() }
                             )
                         }
-                        composable(ROUTE_REMINDERS) {
-                            RemindersScreen(onBack = { navController.popBackStack() })
-                        }
                         composable(ROUTE_ENCOURAGEMENTS) {
                             EncouragementsScreen(onBack = { navController.popBackStack() })
                         }
                     }
                 }
             }
+        }
+    }
+
+    // Couvre la fermeture de l'app pendant une séance de minuteur (bouton Accueil, geste "swipe
+    // up", changement d'app) sans passer par le bouton "⤵" explicite de TimerScreen : si une
+    // séance est en cours (TimerScreen pas quitté, voir TimerSessionState) et que la permission
+    // "Afficher par-dessus les autres applications" est déjà accordée, on bascule automatiquement
+    // sur le bandeau réduit plutôt que de perdre le décompte de vue. Best-effort silencieux si la
+    // permission manque : on ne peut pas la redemander depuis un onStop() (pas de UI à ce moment).
+    override fun onStop() {
+        super.onStop()
+        if (TimerSessionState.remainingSeconds.value != null &&
+            !TimerOverlayService.isRunning() &&
+            Settings.canDrawOverlays(this)
+        ) {
+            TimerOverlayService.start(this)
         }
     }
 }

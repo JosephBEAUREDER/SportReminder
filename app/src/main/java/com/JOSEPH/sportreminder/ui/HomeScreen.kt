@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -70,7 +71,6 @@ private data class ExerciseWeekRow(val exercise: Exercise, val doneDayIndices: S
 fun HomeScreen(
     onOpenExercise: (Long) -> Unit,
     onAddExercise: () -> Unit,
-    onOpenReminders: () -> Unit,
     onOpenEncouragements: () -> Unit,
     onStartSession: (Long) -> Unit,
     onStartFreeSession: (Int) -> Unit,
@@ -186,9 +186,8 @@ fun HomeScreen(
         }
 
         Spacer(Modifier.height(8.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             TextButton(onClick = onOpenEncouragements) { Text("Mots d'encouragement") }
-            TextButton(onClick = onOpenReminders) { Text("Réglages des rappels") }
         }
     }
 
@@ -232,9 +231,14 @@ private fun DueTodayPanel(
     onClose: () -> Unit
 ) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        // safeDrawingPadding() : un Dialog ouvre sa propre fenêtre système, pas couverte par le
+        // safeDrawingPadding() posé sur la Surface racine de MainActivity — sans lui, le picker
+        // "Pour le kiff" tout en bas de cette liste se retrouvait coupé par la barre de
+        // navigation/geste du bas.
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .safeDrawingPadding()
                 .background(MaterialTheme.colorScheme.background)
                 .padding(24.dp)
         ) {

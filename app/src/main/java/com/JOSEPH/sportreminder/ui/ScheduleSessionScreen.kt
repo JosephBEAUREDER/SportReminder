@@ -13,7 +13,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,11 +22,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.JOSEPH.sportreminder.data.AppDatabase
-import com.JOSEPH.sportreminder.reminders.SnoozeScheduler
+import com.JOSEPH.sportreminder.reminders.NotificationHelper
+import com.JOSEPH.sportreminder.reminders.SessionPromptScheduler
+import com.JOSEPH.sportreminder.reminders.SessionReminderScheduler
+import com.JOSEPH.sportreminder.reminders.SessionScheduleState
 import com.JOSEPH.sportreminder.ui.components.WheelPicker
 import com.JOSEPH.sportreminder.ui.theme.SynthBackground
 import com.JOSEPH.sportreminder.ui.theme.SynthNeonCyan
@@ -38,28 +38,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val SNOOZE_DATE_OPTIONS = listOf("Aujourd'hui", "Demain", "Après-demain")
-private val SNOOZE_HOUR_OPTIONS = (0..23).map { it.toString().padStart(2, '0') }
-private val SNOOZE_MINUTE_OPTIONS = (0..59).map { it.toString().padStart(2, '0') }
+private val SCHEDULE_DATE_OPTIONS = listOf("Aujourd'hui", "Demain", "Après-demain")
+private val SCHEDULE_HOUR_OPTIONS = (0..23).map { it.toString().padStart(2, '0') }
+private val SCHEDULE_MINUTE_OPTIONS = (0..59).map { it.toString().padStart(2, '0') }
 
-// Écran ouvert en tapant une notification de rappel de sport ("Do your sport !!!") : soit
-// filer directement au panneau "À faire aujourd'hui" (voir HomeScreen/DueTodayPanel), soit
-// reporter ce rappel précis à une date/heure choisie via 3 molettes (voir SnoozeScheduler).
+// Écran ouvert en tapant la notification "Programme ta séance" (voir
+// NotificationHelper.showSchedulePromptNotification/SessionPromptScheduler) : choix d'une
+// date/heure pour la prochaine séance via 3 molettes. La confirmation programme la chaîne de
+// relances (voir SessionReminderScheduler), affiche la notification persistante "Prochaine
+// séance programmée" et arrête les relances "programme ta séance" (voir SessionScheduleState).
 @Composable
-fun NotificationActionScreen(
-    exerciseId: Long,
-    onGoToDueToday: () -> Unit,
-    onSnoozeConfirmed: () -> Unit
-) {
+fun ScheduleSessionScreen(onConfirmed: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var exerciseName by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(exerciseId) {
-        exerciseName = withContext(Dispatchers.IO) { AppDatabase.get(context).getExercise(exerciseId)?.nom }
-    }
-
-    val defaultTarget = remember { LocalDateTime.now().plusHours(1) }
+    val defaultTarget = remember { LocalDateTime.now().plusHours(2) }
     var dateIndex by remember { mutableStateOf(0) }
     var hourIndex by remember { mutableStateOf(defaultTarget.hour) }
     var minuteIndex by remember { mutableStateOf(defaultTarget.minute) }
@@ -71,7 +64,7 @@ fun NotificationActionScreen(
             .padding(24.dp)
     ) {
         Text(
-            "C'EST L'HEURE !",
+            "PROGRAMME TA SÉANCE",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Black,
             letterSpacing = 1.sp,
@@ -79,25 +72,11 @@ fun NotificationActionScreen(
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            exerciseName ?: "…",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Spacer(Modifier.height(28.dp))
-
-        Button(onClick = onGoToDueToday, modifier = Modifier.fillMaxWidth()) {
-            Text("📋 À faire aujourd'hui")
-        }
-
-        Spacer(Modifier.height(36.dp))
-        Text(
-            "Ou reporte ce rappel à :",
+            "Choisis une date et une heure pour ta prochaine séance.",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(36.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -105,26 +84,26 @@ fun NotificationActionScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             WheelPicker(
-                values = SNOOZE_DATE_OPTIONS,
+                values = SCHEDULE_DATE_OPTIONS,
                 selectedIndex = dateIndex,
                 onSelectedIndexChange = { dateIndex = it },
                 modifier = Modifier.weight(2f)
             )
             WheelPicker(
-                values = SNOOZE_HOUR_OPTIONS,
+                values = SCHEDULE_HOUR_OPTIONS,
                 selectedIndex = hourIndex,
                 onSelectedIndexChange = { hourIndex = it },
                 modifier = Modifier.weight(1f)
             )
             WheelPicker(
-                values = SNOOZE_MINUTE_OPTIONS,
+                values = SCHEDULE_MINUTE_OPTIONS,
                 selectedIndex = minuteIndex,
                 onSelectedIndexChange = { minuteIndex = it },
                 modifier = Modifier.weight(1f)
             )
         }
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(32.dp))
         Button(
             onClick = {
                 scope.launch {
@@ -134,13 +113,18 @@ fun NotificationActionScreen(
                         else -> LocalDate.now().plusDays(2)
                     }
                     val triggerAt = targetDate.atTime(hourIndex, minuteIndex)
-                    withContext(Dispatchers.IO) { SnoozeScheduler.scheduleAt(context, exerciseId, triggerAt) }
-                    onSnoozeConfirmed()
+                    withContext(Dispatchers.IO) {
+                        SessionScheduleState.set(context, triggerAt)
+                        SessionPromptScheduler.cancel(context)
+                        SessionReminderScheduler.scheduleAt(context, triggerAt)
+                        NotificationHelper.showSessionScheduledNotification(context, triggerAt)
+                    }
+                    onConfirmed()
                 }
             },
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Confirmer le report", color = SynthNeonMagenta)
+            Text("Programmer cette séance", color = SynthNeonMagenta)
         }
     }
 }
